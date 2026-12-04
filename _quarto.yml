@@ -38,3 +38,4 @@ format:
     # Page views (GoatCounter, see analytics/goatcounter.html)
     include-in-header:
       - analytics/goatcounter.html
+      - analytics/google-site-verification.html

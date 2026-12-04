@@ -11,6 +11,6 @@ This is my notebook for things I am curious about. I write down what I learn, in
 
 ## What you will find here
 
-Right now I am learning how large language models run in production, so the first posts are about that. The first series is about the **KV cache**. [Part 1](../kvcache/part-1-why-kv-cache/index.qmd) is up.
+Right now I am learning how large language models run in production, so the first posts are about that. The first series is about the **KV cache**. [The first post](../kvcache/part-1-why-kv-cache/index.qmd) is up.
 
 It will not stay on one topic. When something new catches my interest, I will write about it here.

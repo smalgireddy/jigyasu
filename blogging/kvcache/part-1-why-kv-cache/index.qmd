@@ -1,14 +1,15 @@
 ---
-title: "KV Cache, Part 1: Why do we need it?"
+title: "Intro to LLMs: why do we need a KV cache?"
 description: "A slow walk from text to embeddings, then Q, K and V, the work a model repeats, and why memory speed matters. Ends with an idea."
 date: 2026-12-03
 categories: [kv-cache, llm-basics, series]
-image: images/fig5-grid.png
+image: images/fig-data-path.png
+image-alt: "One guess of an LLM: from you, over the internet and the PCIe road, to GPU memory, then over the memory road to the SMs that do the math."
 ---
 
 ::: {.callout-note}
 ## Before you read
-This is part 1 of a small series about the KV cache. In this part we only look at the problem. The cache itself comes in the next part. I am still learning this, so I explain it the way I understood it.
+This is the first post of a small series about the KV cache. In this part we only look at the problem. The cache itself comes in the next part. I am still learning this, so I explain it the way I understood it.
 
 The numbers in the small examples are made up, to keep the math easy. The A100 numbers come from the spec sheets, and everything else is my own back-of-the-envelope math. I did not measure anything yet. If you find a mistake, please [open an issue](https://github.com/smalgireddy/jigyasu/issues).
 :::

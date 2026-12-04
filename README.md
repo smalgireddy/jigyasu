@@ -41,11 +41,11 @@ Built with [Quarto](https://quarto.org/), published to GitHub Pages by GitHub Ac
 
 Posts with Python code cells run **on your machine** when you render. The results are saved in `_freeze/`,
 so GitHub can publish the site without Python or a GPU. That's why `_freeze/` must be committed.
-Posts without code cells (like KV Cache Part 1) do not need it.
+Posts without code cells (like the first KV cache post) do not need it.
 
 To keep a post unpublished while you work on it, add `draft: true` to its front matter.
 
-## The figures in KV Cache Part 1
+## The figures in the first KV cache post
 
 To remake the pictures of this post, run `tools/make_kvcache_part1_figures.py`. It uses the font in `tools/fonts/`
 and computes every number in the pictures.
@@ -64,7 +64,7 @@ about.qmd                   about page
 blogging/_metadata.yml      defaults for every post (author, table of contents, freeze)
 blogging/welcome/           the first post
 blogging/kvcache/           the KV cache series
-  part-1-why-kv-cache/      Part 1 (index.qmd and images/)
+  part-1-why-kv-cache/      first KV cache post (index.qmd and images/)
 tools/                      scripts and fonts that make the figures
 _freeze/                    saved code results (commit this if it exists)
 .github/workflows/          automatic publishing
