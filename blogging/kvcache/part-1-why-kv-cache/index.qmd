@@ -1,7 +1,7 @@
 ---
 title: "KV Cache, Part 1: Why do we need it?"
 description: "A slow walk from text to embeddings, then Q, K and V, the work a model repeats, and why memory speed matters. Ends with an idea."
-date: 2026-12-02
+date: 2026-12-03
 categories: [kv-cache, llm-basics, series]
 image: images/fig5-grid.png
 ---

@@ -1,7 +1,7 @@
 ---
 title: "Hello, Jigyasu"
-description: "What this blog is, why it has this name, and how I plan to write."
-date: 2026-12-02
+description: "What this blog is, and why it has this name."
+date: 2026-12-03
 categories: [journey]
 ---
 
@@ -14,10 +14,3 @@ This is my notebook for things I am curious about. I write down what I learn, in
 Right now I am learning how large language models run in production, so the first posts are about that. The first series is about the **KV cache**. [Part 1](../kvcache/part-1-why-kv-cache/index.qmd) is up.
 
 It will not stay on one topic. When something new catches my interest, I will write about it here.
-
-## How I write
-
-- I use simple words. If I can explain it in a short sentence, I do.
-- I give credit. If a picture or an idea comes from someone else, I say who, and I link to it.
-- I show the numbers. When I use a number, I say where it comes from, and I say when it is my own estimate and not a measurement.
-- I will make mistakes. If you find one, please [open an issue](https://github.com/smalgireddy/jigyasu/issues). I would like to fix it.
