@@ -1,0 +1,317 @@
+---
+title: "KV Cache, Part 1: Why do we need it?"
+description: "A slow walk from text to embeddings, then Q, K and V, the work a model repeats, and why memory speed matters. Ends with an idea."
+date: 2026-12-02
+categories: [kv-cache, llm-basics, series]
+image: images/fig5-grid.png
+---
+
+::: {.callout-note}
+## Before you read
+This is part 1 of a small series about the KV cache. In this part we only look at the problem. The cache itself comes in the next part. I am still learning this, so I explain it the way I understood it.
+
+The numbers in the small examples are made up, to keep the math easy. The A100 numbers come from the spec sheets, and everything else is my own back-of-the-envelope math. I did not measure anything yet. If you find a mistake, please [open an issue](https://github.com/smalgireddy/jigyasu/issues).
+:::
+
+## 1. What does an LLM do?
+
+An LLM (large language model) looks at the text so far and guesses the next word. That is all it does. (Strictly, it gives a probability for every possible word, and one of them is picked. I say "guesses" to keep it short.)
+
+The real name for a word here is *token*. A token is a word or a piece of a word. I will use "word" and "token" for the same thing.
+
+![The model guesses one word, then the new word is added to the text and it guesses again.](images/fig1-loop.png){#fig-loop width=75% fig-alt="Two rows. Row 1: the text 'I love cats' goes into a box called LLM and the word 'and' comes out. Row 2: 'I love cats and' goes into the LLM and 'dogs' comes out."}
+
+This goes on until the model decides to stop. It is why a chat answer shows up one word at a time.
+
+Two things matter for the rest of this post:
+
+1. The model makes one word at a time.
+2. Every new guess looks at all the words before it.
+
+The second one is where the cost comes from.
+
+## 2. From text to embeddings
+
+A model cannot read letters. It can only do math on numbers. So before anything else, the text goes through three steps:
+
+1. **Sentence → tokens.** The text is split into tokens.
+2. **Tokens → token ids.** The model has a fixed list of all the tokens it knows, called the vocabulary (Llama 3 has about 128,000 of them). Every token has a position number in this list, its id. The id is only a label. Id 3021 does not mean "bigger" than id 40.
+3. **Token ids → embeddings.** There is a big table with one row for each id. The row is a list of numbers. This list is the **embedding** of the token.
+
+![From a sentence to embeddings. The ids and numbers are made up.](images/fig-embeddings.png){#fig-embeddings width=75% fig-alt="Sentence 'I love cats' is split into tokens I, love, cats. Each token is looked up in the vocabulary to get an id: 40, 3021, 11875. Each id is looked up in the embedding table to get an embedding: [1 2], [2 1], [1 1]."}
+
+**An embedding is a list of numbers that stands for the meaning of one token.** You can think of it as a point on a map of meaning. The numbers are learned in training. Tokens with a similar meaning, like "cat" and "dog", end up close together on this map, and "cat" and "tax" end up far apart.
+
+In my tiny example every embedding has 2 numbers. In Llama 3 8B it has 4,096.
+
+One thing to notice: an embedding knows only about its own token. It does not know about the other words in the sentence. Attention (next section) is how the words learn from each other.
+
+## 3. Layers, and Q, K and V
+
+### What is a layer?
+
+The model does not turn the embeddings into a guess in one go. It works in rounds, one after the other. Each round is called a **layer**. Llama 3 8B has 32 of them.
+
+![The model is a stack of layers. Each layer has two parts: attention, then feed-forward.](images/fig-layers.png){#fig-layers width=80% fig-alt="Embeddings of I, love, cats go into layer 1, then layer 2, layer 3, up to layer 32, and then the model guesses the next word. A zoom into one layer shows two parts: first attention, where the words look at each other, using q, k and v; then feed-forward, where each word is processed on its own."}
+
+Every layer has the same two parts:
+
+1. **Attention.** The words look at each other and take information from each other. This is where q, k and v are used.
+2. **Feed-forward.** Each word is processed on its own, without looking at the other words.
+
+A word goes into a layer as a list of numbers and comes out as a new list of the same size, now a bit more informed. The output of layer 1 is the input of layer 2, and so on. After the last layer, the model uses the list of the newest word to guess the next word.
+
+All layers have the same shape, but each one has its own weights, learned in training. (A real layer also has a few small extra steps. I skip them, they do not change the story.) From now on I look at attention in one layer. Everything I show happens in every layer.
+
+### Q, K and V
+
+Inside attention, the list of numbers of each token is multiplied by three weight matrices of this layer, called W_Q, W_K and W_V. In layer 1 that list is the embedding. In later layers it is what the layer before gave out. The weights do not change when we use the model. We get three new vectors for each token:
+
+- **q**, the query
+- **k**, the key
+- **v**, the value
+
+Jay Alammar explains this with a filing cabinet in [The Illustrated GPT-2](https://jalammar.github.io/illustrated-gpt2/). The query is a note with what you are looking for. The keys are the labels on the folders. The values are what is inside the folders. I like this picture, so I use it here too. In one sentence: **a word asks (q), every word offers a label (k), and the words whose label matches the question hand over what they hold (v).**
+
+Here is a tiny example, with the embeddings from the picture above. I made up all the numbers, including the weights.
+
+![One word, "I", turned into q, k and v with three small matrix multiplications.](images/fig2-qkv.png){#fig-qkv width=75% fig-alt="Three matrix multiplications. The vector [1 2] times W_Q gives q = [3 1]. Times W_K gives k = [3 2]. Times W_V gives v = [1 3]. The arithmetic is written under each one."}
+
+It is only multiplication and addition. Doing the same for all three words:
+
+| word | embedding | q | k | v |
+|:-----|:-------:|:-----:|:-----:|:-----:|
+| I    | [1 2]   | [3 1] | [3 2] | [1 3] |
+| love | [2 1]   | [3 2] | [3 1] | [2 3] |
+| cats | [1 1]   | [2 1] | [2 1] | [1 2] |
+
+A real model has thousands of numbers per embedding, many attention heads and dozens of layers. The idea is the same.
+
+### How attention uses them
+
+Now the model wants to guess the word after "cats". For that it needs the **attention output** of "cats". This is a new vector for the word, made by mixing the values of the words it looks at. You can think of it as "cats" after it has read the sentence so far: it started as an embedding that knew only about itself, and now it carries information from the other words too.
+
+The original paper, [Attention Is All You Need](https://arxiv.org/abs/1706.03762), writes the whole thing in one line:
+
+**Attention(Q, K, V) = softmax( Q × K^T^ / √d~k~ ) × V**
+
+It looks heavy, but it is a few small steps. I go through them with the same made-up numbers.
+
+**Step 1: scores, Q × K^T^.** Put the queries of all words into one matrix Q, one row per word. Do the same for the keys in K. K^T^ ("K transpose") is K turned on its side, so rows become columns. Multiplying Q × K^T^ compares every query with every key. Each number in the result is one query and one key, multiplied in pairs and added up. It is a **score**: how much this word wants to look at that other word. A big score means the query and the key point in a similar direction, like a question that matches a folder label.
+
+**Step 2: the mask.** Look at the first matrix in the picture. It has a score for every pair, so "love" also has a score for "cats". But "cats" comes after "love". When the model is writing, a word can only look at itself and the words before it, never at words after it. So we apply a **mask**: every score above the diagonal is replaced by −∞ (minus infinity). Why? The model is trained to guess the next word, so it must not peek at the words that come next. Softmax (in the next step) turns −∞ into a weight of exactly 0, so those words get no attention at all. The scores on and below the diagonal stay as they are.
+
+![Q × K^T^ gives a score for every pair of words. The mask then blocks the words that come later. The last row is the one we need to guess the next word.](images/fig3-scores.png){#fig-scores width=75% fig-alt="Step 1: Q, with rows [3 1], [3 2], [2 1], times K transposed, with rows [3 3 2] and [2 1 1], gives a 3 by 3 matrix of scores: 11, 10, 7; 13, 11, 8; 8, 7, 5. Step 2: the mask replaces the cells above the diagonal with minus infinity, giving 11, -inf, -inf; 13, 11, -inf; 8, 7, 5. The last row is highlighted. Below, one score is worked out: 2×3 + 1×2 = 8."}
+
+Take the last row, the one for "cats". Its query is [2 1]. With the key of "I", [3 2], the score is 2×3 + 1×2 = 8. With "love" it is 7, and with "cats" itself it is 5. The last word is the last row, so nothing is blocked for it: it can see every word before it.
+
+**Step 3: attention weights.** Two small things happen to the scores of the last row.
+
+- **Divide by √d~k~.** Here d~k~ is how many numbers a key has. In our example it is 2, so we divide by √2, which is about 1.414. Real models use 64 or 128. The dot products get bigger when the vectors get longer, and very big scores make the next step too extreme, with almost all the weight on one word. Dividing keeps the scores calmer.
+- **Softmax.** It turns the scores into positive numbers that add up to 1. For each score, take e to the power of it, and divide by the sum of all of them. A bigger score gives a bigger weight. These numbers are the **attention weights**.
+
+**Step 4: attention output, weights × V.** Multiply the value of each word by its weight, and add them up. The result is the attention output of "cats".
+
+![The last row goes through scaling, softmax, and then the weights are used to mix the values.](images/fig3-attention.png){#fig-attention width=75% fig-alt="a: the scores [8 7 5] divided by the square root of 2 give [5.66 4.95 3.54]. b: softmax gives the attention weights [0.620 0.306 0.074], which add up to 1. c: 0.620 times [1 3] plus 0.306 times [2 3] plus 0.074 times [1 2] gives the attention output [1.306 2.926]."}
+
+So in our made-up example, "cats" looks mostly at "I" (62%), a bit at "love" (31%) and very little at itself (7%). Its attention output [1.306 2.926] is a mix of the three values, leaning towards the value of "I". The percentages come from made-up numbers, they say nothing about real language. In a real model this runs in many heads side by side and the results are joined. Then the output goes through the rest of the layer, and then through the next layers, until the model has a guess for the next word. I skip that part.
+
+Look at what the new word needed: its own query, and the keys and values of **all the words before it**. Keep this in mind.
+
+Let's check the whole thing in a few lines of Python. Nothing is hidden here, it is the same numbers as the pictures. (`x` holds the made-up numbers of the three words.)
+
+```python
+import numpy as np
+
+x  = np.array([[1, 2], [2, 1], [1, 1]])   # "I", "love", "cats"
+Wq = np.array([[1, 1], [1, 0]])
+Wk = np.array([[1, 0], [1, 1]])
+Wv = np.array([[1, 1], [0, 1]])
+
+Q, K, V = x @ Wq, x @ Wk, x @ Wv
+
+all_scores = Q @ K.T                   # a score for every pair of words
+mask = np.tril(np.ones((3, 3), dtype=bool))   # True on and below the diagonal
+masked = np.where(mask, all_scores, -np.inf)
+print(masked)                          # [[11. -inf -inf] [13. 11. -inf] [8. 7. 5.]]
+
+scores = masked[-1]                    # the last row, for "cats"
+scaled = scores / np.sqrt(2)           # d_k = 2
+weights = np.exp(scaled) / np.exp(scaled).sum()
+output = weights @ V
+
+print(scores)                          # [8. 7. 5.]
+print(weights.round(3))                # [0.62  0.306 0.074]
+print(output.round(3))                 # [1.306 2.926]
+```
+
+Change a number in `x` and run it again. That is the best way to feel what attention does.
+
+## 4. Where the same work is repeated
+
+The model picks "and". The text is now "I love cats and". For the word "and", the model needs its query, plus the keys and values of all four words.
+
+If the model saves nothing between guesses, it has to compute k and v for "I", "love" and "cats" again, from the start. It is like reading a book from page 1 again every time you want to write the next sentence.
+
+![The same k and v computed for the first guess and again for the second.](images/fig4-same-again.png){#fig-same width=75% fig-alt="Two boxes. The first guess lists k and v for I, love and cats as computed. The second guess lists the same k and v for I, love and cats marked 'same numbers again', plus a new row for 'and'."}
+
+The numbers come out exactly the same as before. This is not luck. Because of the mask (@fig-scores), a word only looks at the words before it, never at words after it. So when a new word arrives, nothing changes for the old words. Same input, same weights, same k and v. This is true in every layer.
+
+What about the queries of the old words? They were only used to find the outputs of the old words, and we already used those outputs. We only want the output of the newest word. That is the last row of the score matrix in @fig-scores, and it uses only the query of the newest word.
+
+Here is the same thing as a grid, for 6 words. Each row is one guess. Row 4, for example, is the guess made when the text has 4 tokens, so it needs the k and v of 4 tokens. Green squares are computed for the first time. Orange squares were already computed in an earlier row, and are computed again.
+
+![Every guess computes k and v for all tokens again. Orange is repeated work.](images/fig5-grid.png){#fig-grid width=75% fig-alt="A triangle of squares, 6 rows. The diagonal squares are green, meaning computed for the first time. All other squares are orange, meaning computed again. 21 computations in total, 6 of them new."}
+
+Guess 1 computes 1 pair, guess 2 computes 2, and guess n computes n. The total is 1 + 2 + 3 + ... + n, which is n × (n + 1) / 2. But only one pair in each row is new, the green one. So only n of them are really needed.
+
+| words so far | pairs computed in total | really new | repeated |
+|-------------:|------------------------:|-----------:|---------:|
+| 10    | 55        | 10    | 45        |
+| 100   | 5,050     | 100   | 4,950     |
+| 1,000 | 500,500   | 1,000 | 499,500   |
+| 4,000 | 8,002,000 | 4,000 | 7,998,000 |
+
+For a long text, almost all of this work is repeated work.
+
+::: {.callout-note}
+In a real chat, the model first reads your whole prompt in one go (this is called prefill), and only then makes words one by one. I skipped it to keep the pictures simple. I will come back to it in a later part.
+:::
+
+## 5. Two limits: memory speed and math speed
+
+So far we counted work: how many k and v we compute. Now let's see what that work costs on a real machine. I use the NVIDIA A100 80GB as the example, because it is common in servers, and Llama 3 8B as the model. Llama 3 8B has 8 billion weights, 2 bytes each, so its weights take **16 GB**.
+
+### Follow one guess
+
+Let's follow one guess, from your keyboard to the place where the math happens, and back. On the way, the data uses three roads, and I give each one a name: **the internet**, **the PCIe road** and **the memory road**.
+
+![One guess, in four steps. Thicker arrows are faster roads. Only a few of the 108 SMs are drawn.](images/fig-data-path.png){#fig-path width=80% fig-alt="Step 1: you send text over the internet to a server CPU, which turns it into token ids. Step 2: the token ids go over the PCIe road, 32 GB/s, to an A100 GPU. Step 3: in the GPU, the weights (16 GB) live in GPU memory (HBM, 80 GB). For every guess they flow over the memory road, 2,039 GB/s, through a 40 MB L2 cache into the SMs. Step 4: 108 SMs do the math, 312 TFLOPS in total, with 192 KB of memory per SM, and the new token goes back to you."}
+
+**Step 1: you → server, over the internet.** Your text reaches the server. The CPU turns it into token ids. This is a few bytes per token, tiny.
+
+**Step 2: CPU → GPU, over the PCIe road.** The token ids go to the GPU over a link called PCIe. The weights also came this way, but only once, when the server started. After that they stay on the GPU.
+
+**Step 3: GPU memory → SMs, over the memory road.** The weights live in the GPU's own memory, called HBM. The math is done by small units called SMs (streaming multiprocessors). The A100 has 108 of them. They are fast at math, but they hold very little: 192 KB each, plus a shared L2 cache of 40 MB. The weights are 16 GB, 400 times bigger than the L2 cache. So the weights cannot stay next to the SMs. **For every guess, all 16 GB travel over the memory road again**, at 2,039 GB/s.
+
+**Step 4: the math, and back.** The SMs do the math and find the next token. Its id goes back to you over the PCIe road and the internet. That is again only a few bytes.
+
+So the internet and the PCIe road carry a few bytes per guess. The memory road carries 16 GB, every guess. From now on, the memory road is the one to watch.
+
+### Wide roads and short roads
+
+Two words help here. **Throughput** (or bandwidth) is how many bytes per second a road can carry, like how wide a pipe is. **Latency** is how long it takes for one small piece to arrive, like how long the pipe is.
+
+The token ids on the internet and the PCIe road are tiny, so for them latency matters, not throughput. That delay is the same whether the chat is short or long, so I leave it out. The weights on the memory road are 16 GB, so for them throughput is what matters. All speeds in this post are throughput.
+
+### How long does it take to read 16 GB?
+
+Now we can turn the speeds into time. Time = bytes / speed.
+
+![Speed of each place, and the time to read the 16 GB of Llama 3 8B weights once.](images/fig6-memory-speeds.png){#fig-memory width=75% fig-alt="Bars and times. GPU memory over the memory road, 2,039 GB/s: 7.85 ms. Server CPU memory 205 GB/s: 78 ms. Desktop CPU memory 51 GB/s: 312 ms. CPU memory to GPU over the PCIe road, 32 GB/s: 508 ms."}
+
+Read the right column as "how long one guess would wait for the weights":
+
+- **Weights in GPU memory**, read over the memory road: **7.85 ms** per guess. This is the normal case.
+- **Weights in CPU memory, and the CPU does the math itself:** 78 ms on a server, 312 ms on a desktop.
+- **Weights in CPU memory, and the GPU pulls them over the PCIe road for every guess:** about half a second per guess.
+
+This is why everything the GPU needs for every guess has to live in GPU memory. Even then, reading the weights once costs 7.85 ms.
+
+Where the numbers come from:
+
+- **A100:** 2,039 GB/s and 312 TFLOPS (FP16 tensor cores, without the sparsity trick) for the 80 GB SXM card, from NVIDIA's [spec sheet](https://images.nvidia.com/data-center/a100/a100-datasheet.pdf). 108 SMs, a 40 MB L2 cache and 192 KB per SM, from NVIDIA's [Ampere architecture article](https://developer.nvidia.com/blog/nvidia-ampere-architecture-in-depth/).
+- **Server CPU:** AMD says 8 channels of DDR4-3200 give [204.8 GB/s per socket](https://www.amd.com/content/dam/amd/en/documents/epyc-business-docs/white-papers/231963000-A_en_AMD-EPYC-9004-Series-Processors-Memory-and-CXL-Advances-White-Paper_pdf.pdf).
+- **Desktop CPU:** one DDR4-3200 module (one channel) does [25.6 GB/s](https://kingston.com/memory/server-memory/milan), and a normal desktop has 2 channels, so 51.2 GB/s.
+- **PCIe link:** NVIDIA lists 64 GB/s for the A100's PCIe Gen4 link. That counts both directions together, so one way is about 32 GB/s.
+
+These are numbers from the specs. Real tests give a bit less.
+
+### Memory speed against math speed
+
+For one guess, two things have to happen:
+
+1. **The weights travel** from GPU memory to the SMs, over the memory road.
+2. **The SMs do the math** with them.
+
+Let's time each one for Llama 3 8B.
+
+- **Travel:** 16 GB of weights, at 2,039 GB per second: 16 / 2,039 = **7.85 ms**
+- **Math:** each weight is used for one multiply and one add, so 2 operations per weight. 8 billion weights × 2 = 16 GFLOP. The SMs do 312 TFLOPS: 16 GFLOP / 312 TFLOPS = **0.051 ms**
+
+(A FLOP is one math operation. G is giga, T is tera, and 1 T = 1,000 G. So 312 TFLOPS is 312 tera operations per second.)
+
+The math is about 153 times quicker than the travel. Here are both on the same time scale:
+
+![One guess: the weights take 7.85 ms to arrive, the math takes 0.051 ms. Below: the A100 could do 153 operations per byte, one guess needs 1.](images/fig-mem-vs-math.png){#fig-mem-math width=75% fig-alt="Top: a timeline. Weights arrive takes 7.85 ms, a full-width blue bar. SMs do the math takes 0.051 ms, a thin green sliver; the rest of the row, 7.80 ms, is hatched and labelled idle, waiting for weights. Bottom: math operations per byte. One guess needs 1, a thin bar. The A100 could do 153, a long bar."}
+
+The SMs cannot use a weight before it arrives. So one guess takes as long as the travel, about 7.85 ms, and the SMs spend almost all of it waiting. (In the picture the math is one block at the start, to keep it simple. In reality the SMs work in small pieces while the weights stream in. Added up, they are busy for only 0.051 ms.)
+
+### Where does 153 come from?
+
+Look at what the A100 does in one second:
+
+- the memory road brings **2.039 TB** (that is 2,039 GB)
+- the SMs can do **312 T operations** (312 TFLOPS)
+
+312 / 2.039 ≈ **153**. Share the operations out over the bytes, and each byte gets about 153. In other words, the SMs are fast enough to do 153 operations on a byte before the next byte arrives. This number comes only from the chip. It is the same for any model.
+
+It is easier to picture with one weight. A weight is 2 bytes. So in the time one weight arrives, the SMs could do about 306 operations with it.
+
+Now the model. In one guess, each weight is used for only 2 operations: a multiply and an add. So the SMs do 2 of the 306 operations they had time for, and then wait for the next weight. Per byte: 2 operations for 2 bytes is **1 operation per byte**.
+
+So the chip has time for 153 operations per byte, and the guess asks for 1. The SMs are busy 1/153 of the time and wait the rest. That is the same 153 we saw above: the math takes 153 times less time than the travel. One number, seen two ways.
+
+Think of a very fast cook and a slow delivery truck. In the time the truck brings the ingredients for one dish, the cook could cook 153 dishes. But we order only one dish per delivery. So the cook stands around, and the truck decides how fast the food comes out.
+
+This is for one user at a time. With many users at once, the same weights are used for all of them, so the math part grows while the travel part stays the same. I will look at that later.
+
+### And when we recompute everything?
+
+Now suppose the model recomputes everything at each guess, as in the grid of section 4. Each step runs the whole model on all n words. The weights still travel over the memory road only once, so the memory time stays at 7.85 ms. But the SMs now do the math for every word again, so the math time grows with n. Each word adds 0.051 ms.
+
+Why does 153 show up again? When we recompute n words, each weight that arrives is used for n words instead of one. So the guess now asks for n operations per byte, not 1. Remember that the chip has time for 153.
+
+- Up to about **153 words**, the SMs still have free time. They were idle anyway, so recomputing costs almost nothing extra.
+- After 153 words, the SMs are full, the math is the slow part, and it grows with every word.
+
+| words so far | step time when everything is recomputed |
+|-------------:|----------------------------------------:|
+| 100   | 7.85 ms  |
+| 1,000 | 51.3 ms  |
+| 4,000 | 205.1 ms |
+| 8,000 | 410.3 ms |
+
+A long chat becomes slower with every word, only because we do the same work again.
+
+## 6. What if we kept them?
+
+Look at the orange squares again. The k and v of old words never change, and we pay for them again and again. We pay in math, and we pay in time when the text gets long.
+
+So here is a simple idea. What if, after computing k and v for a token, we just **kept** them? On the next guess we would compute k and v only for the new token, the green square, and take the old ones from where we kept them. This idea has a name: the **KV cache**.
+
+It sounds almost too easy. But it brings new questions, and I want to take them one by one:
+
+- Where do we keep all these saved numbers, and how much space do they take? We just saw that GPU memory is the only fast place to keep things, and that the memory road is already the slow part.
+- If the memory road is the slow part, does reading the saved k and v over the same road make us slow again?
+- What happens when many people chat with the same GPU at the same time?
+
+## Where I stop for now
+
+So far:
+
+1. An LLM makes one token at a time, and each new token looks at all the tokens before it.
+2. Text becomes tokens, tokens become ids, and ids become embeddings. Each embedding becomes a q, a k and a v.
+3. The k and v of old tokens never change, but without any saving we compute them again at every guess, and the repeated work grows with every token.
+4. A GPU does math much faster than it reads memory (about 153 operations for every byte). For one user the model waits for memory, so extra math is cheap at first. After about 153 words it is not.
+
+In the next part, we look at the KV cache closely: what exactly it holds, how big it gets for a real model like Llama 3 8B, and how a server like vLLM keeps it.
+
+## Credits and sources
+
+- **Jay Alammar**, [The Illustrated GPT-2](https://jalammar.github.io/illustrated-gpt2/). The filing cabinet picture for query, key and value. His article also shows that the model keeps the key and value vectors of earlier words instead of making them again.
+- **kipply**, [Transformer Inference Arithmetic](https://kipp.ly/transformer-inference-arithmetic/). The idea of comparing the GPU's math speed with its memory speed.
+- **Vaswani et al.**, [Attention Is All You Need](https://arxiv.org/abs/1706.03762) (2017). The attention formula, softmax(QK^T^ / √d~k~)V.
+- **Meta**, [The Llama 3 Herd of Models](https://arxiv.org/abs/2407.21783). The size of Llama 3 8B: 128,000 tokens in the vocabulary and 4,096 numbers in an embedding.
+- **NVIDIA**, [A100 data sheet](https://images.nvidia.com/data-center/a100/a100-datasheet.pdf) and [Ampere architecture in depth](https://developer.nvidia.com/blog/nvidia-ampere-architecture-in-depth/). 312 TFLOPS, 2,039 GB/s, the PCIe Gen4 link, 108 SMs, 40 MB L2 cache and 192 KB per SM.
+- **AMD**, [EPYC 9004 memory white paper](https://www.amd.com/content/dam/amd/en/documents/epyc-business-docs/white-papers/231963000-A_en_AMD-EPYC-9004-Series-Processors-Memory-and-CXL-Advances-White-Paper_pdf.pdf), and **Kingston**, [EPYC Milan memory page](https://kingston.com/memory/server-memory/milan). CPU memory speeds.

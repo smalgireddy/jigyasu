@@ -1,0 +1,40 @@
+project:
+  type: website
+  output-dir: _site
+
+website:
+  title: "Jigyasu"
+  description: "A personal journey of learning, driven by curiosity."
+  site-url: https://smalgireddy.github.io/jigyasu/
+  repo-url: https://github.com/smalgireddy/jigyasu
+  repo-actions: [issue]
+  favicon: favicon.svg
+  search: true
+  open-graph: true
+  navbar:
+    right:
+      - about.qmd
+      - icon: github
+        href: https://github.com/smalgireddy/
+        aria-label: GitHub
+      - icon: linkedin
+        href: https://www.linkedin.com/in/santhosh333/
+        aria-label: LinkedIn
+      - icon: rss
+        href: index.xml
+        aria-label: RSS feed
+  page-footer:
+    center: "जिज्ञासु · one who longs to know · Built with [Quarto](https://quarto.org/)"
+
+format:
+  html:
+    theme:
+      light: cosmo
+      dark: darkly
+    css: styles.css
+    code-copy: true
+    code-overflow: wrap
+    highlight-style: github
+    # Page views (GoatCounter, see analytics/goatcounter.html)
+    include-in-header:
+      - analytics/goatcounter.html

@@ -1,0 +1,8 @@
+/.quarto/
+/_site/
+.ipynb_checkpoints/
+__pycache__/
+.DS_Store
+# Note: _freeze/ is NOT ignored on purpose. Commit it so GitHub can build without Python.
+
+**/*.quarto_ipynb

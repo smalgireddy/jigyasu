@@ -1,0 +1,11 @@
+# Options here apply to every post in this folder.
+
+author: Santhosh Reddy Malgireddy
+toc: true
+
+# Code runs on your machine when you render; the results are saved in _freeze/
+# and reused when GitHub builds the site, so GitHub never needs Python or a GPU.
+# (see https://quarto.org/docs/projects/code-execution.html#freeze)
+freeze: true
+
+title-block-banner: true

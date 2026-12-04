@@ -1,0 +1,14 @@
+/* Comfortable reading width and slightly larger body text */
+body {
+  font-size: 1.05rem;
+}
+
+/* Softer code blocks */
+div.sourceCode {
+  border-radius: 6px;
+}
+
+/* Tables (benchmark results) */
+table {
+  font-variant-numeric: tabular-nums;
+}

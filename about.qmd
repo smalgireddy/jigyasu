@@ -1,0 +1,31 @@
+---
+title: "About"
+# To add a photo: put profile.jpg in this folder and uncomment the next line.
+# image: profile.jpg
+about:
+  template: jolla
+  links:
+    - icon: house
+      text: Homepage
+      href: https://smalgireddy.github.io/about/
+    - icon: github
+      text: GitHub
+      href: https://github.com/smalgireddy/
+    - icon: linkedin
+      text: LinkedIn
+      href: https://www.linkedin.com/in/santhosh333/
+---
+
+Hi, I'm Santhosh Reddy Malgireddy, a data science engineer and a lifelong learner.
+
+**Jigyasu** (जिज्ञासु) is Sanskrit for *"one who longs to know."*
+This blog is my notebook. I write down what I learn, in simple words, for my future self and for anyone on the same path.
+
+Right now I am learning how large language models are served, so the first posts are about that.
+Other topics will come as I get curious about them.
+
+If you find a mistake, please [open an issue](https://github.com/smalgireddy/jigyasu/issues).
+
+More about me is on my [homepage](https://smalgireddy.github.io/about/).
+
+This blog is built with [Quarto](https://quarto.org/).
